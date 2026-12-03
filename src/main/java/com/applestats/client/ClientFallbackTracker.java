@@ -1,12 +1,12 @@
 package com.applestats.client;
 
 import com.applestats.stats.PlayerPvpStats;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.util.Hand;
+import net.minecraft.client.Minecraft;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 
 import java.util.Map;
 import java.util.UUID;
@@ -23,15 +23,14 @@ public final class ClientFallbackTracker {
 
     private static final Map<UUID, TrackState> STATES = new ConcurrentHashMap<>();
 
-    public static void tick(MinecraftClient client) {
-        if (client.world == null || client.player == null) return;
+    public static void tick(Minecraft client) {
+        if (client.level == null || client.player == null) return;
         if (!AppleStatsClient.CONFIG.clientFallback || AppleStatsClient.isServerSynced()) return;
 
-        for (PlayerEntity player : client.world.getPlayers()) {
-            UUID id = player.getUuid();
+        for (Player player : client.level.players()) {
+            UUID id = player.getUUID();
             TrackState st = STATES.computeIfAbsent(id, k -> new TrackState());
 
-            // Сброс при смерти игрока
             boolean alive = player.isAlive();
             if (st.wasAlive && !alive) {
                 AppleStatsClient.resetClientStat(id);
@@ -39,11 +38,10 @@ public final class ClientFallbackTracker {
             st.wasAlive = alive;
             if (!alive) continue;
 
-            // Отслеживание завершения еды/питья (Золотое яблоко, Чарка, Зелье)
             if (player.isUsingItem()) {
-                ItemStack active = player.getActiveItem();
+                ItemStack active = player.getUseItem();
                 st.lastUsingItem = active.getItem();
-                st.lastUseTicksLeft = player.getItemUseTimeLeft();
+                st.lastUseTicksLeft = player.getUseItemRemainingTicks();
             } else if (st.lastUsingItem != Items.AIR) {
                 if (st.lastUseTicksLeft <= 2) {
                     if (st.lastUsingItem == Items.GOLDEN_APPLE) {
@@ -58,12 +56,11 @@ public final class ClientFallbackTracker {
                 st.lastUseTicksLeft = 0;
             }
 
-            // Отслеживание взмаха руки с паутиной, водой, лавой или взрывным зельем
             if (st.lastSwingCooldown > 0) {
                 st.lastSwingCooldown--;
-            } else if (player.handSwinging && player.handSwingTicks == 1) {
-                Item main = player.getStackInHand(Hand.MAIN_HAND).getItem();
-                Item off = player.getStackInHand(Hand.OFF_HAND).getItem();
+            } else if (player.swinging && player.swingTime == 1) {
+                Item main = player.getItemInHand(InteractionHand.MAIN_HAND).getItem();
+                Item off = player.getItemInHand(InteractionHand.OFF_HAND).getItem();
                 Item used = isTrackedInstantItem(main) ? main : (isTrackedInstantItem(off) ? off : Items.AIR);
 
                 if (used == Items.COBWEB) {
@@ -92,6 +89,9 @@ public final class ClientFallbackTracker {
     }
 
     public static void clear() {
+        STATES.clear();
+    }
+}
         STATES.clear();
     }
 }
