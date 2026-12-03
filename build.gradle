@@ -13,11 +13,19 @@ base {
 repositories {
     maven {
         name = "Mojang"
-        url = uri("https://libraries.minecraft.net")
+        url = uri("https://libraries.minecraft.net/")
+        metadataSources {
+            mavenPom()
+            artifact()
+        }
         content {
             includeGroupByRegex("com\\.mojang.*")
             includeGroup("org.lwjgl")
         }
+    }
+    maven {
+        name = "Fabric"
+        url = uri("https://maven.fabricmc.net/")
     }
     mavenCentral()
 }
