@@ -1,8 +1,7 @@
 package com.applestats.stats;
 
-import net.minecraft.network.RegistryByteBuf;
-import net.minecraft.network.codec.PacketCodec;
-import net.minecraft.network.codec.PacketCodecs;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.StreamCodec;
 
 public record PlayerPvpStats(
         int goldenApples,
@@ -11,19 +10,29 @@ public record PlayerPvpStats(
         int waterBuckets,
         int lavaBuckets,
         int potions,
-        int totems
-) {
+        int totems) {
+
     public static final PlayerPvpStats EMPTY = new PlayerPvpStats(0, 0, 0, 0, 0, 0, 0);
 
-    public static final PacketCodec<RegistryByteBuf, PlayerPvpStats> CODEC = PacketCodec.tuple(
-            PacketCodecs.VAR_INT, PlayerPvpStats::goldenApples,
-            PacketCodecs.VAR_INT, PlayerPvpStats::enchantedApples,
-            PacketCodecs.VAR_INT, PlayerPvpStats::cobwebs,
-            PacketCodecs.VAR_INT, PlayerPvpStats::waterBuckets,
-            PacketCodecs.VAR_INT, PlayerPvpStats::lavaBuckets,
-            PacketCodecs.VAR_INT, PlayerPvpStats::potions,
-            PacketCodecs.VAR_INT, PlayerPvpStats::totems,
-            PlayerPvpStats::new
+    public static final StreamCodec<RegistryFriendlyByteBuf, PlayerPvpStats> CODEC = StreamCodec.of(
+            (buf, stats) -> {
+                buf.writeVarInt(stats.goldenApples());
+                buf.writeVarInt(stats.enchantedApples());
+                buf.writeVarInt(stats.cobwebs());
+                buf.writeVarInt(stats.waterBuckets());
+                buf.writeVarInt(stats.lavaBuckets());
+                buf.writeVarInt(stats.potions());
+                buf.writeVarInt(stats.totems());
+            },
+            buf -> new PlayerPvpStats(
+                    buf.readVarInt(),
+                    buf.readVarInt(),
+                    buf.readVarInt(),
+                    buf.readVarInt(),
+                    buf.readVarInt(),
+                    buf.readVarInt(),
+                    buf.readVarInt()
+            )
     );
 
     public PlayerPvpStats incGoldenApple() {
@@ -56,6 +65,9 @@ public record PlayerPvpStats(
 
     public boolean isEmpty() {
         return goldenApples == 0 && enchantedApples == 0 && cobwebs == 0
+                && waterBuckets == 0 && lavaBuckets == 0 && potions == 0 && totems == 0;
+    }
+}
                 && waterBuckets == 0 && lavaBuckets == 0 && potions == 0 && totems == 0;
     }
 }
