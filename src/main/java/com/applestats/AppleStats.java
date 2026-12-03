@@ -11,16 +11,16 @@ import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.PlayerLookup;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
-import net.minecraft.command.argument.EntityArgumentType;
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
+import net.minecraft.commands.Commands;
+import net.minecraft.commands.arguments.EntityArgument;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.command.CommandManager;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.text.Text;
-import net.minecraft.util.ActionResult;
-import net.minecraft.util.Hand;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -37,7 +37,7 @@ public final class AppleStats implements ModInitializer {
 
     @Override
     public void onInitialize() {
-        PayloadTypeRegistry.playS2C().register(StatsSyncPayload.ID, StatsSyncPayload.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(StatsSyncPayload.TYPE, StatsSyncPayload.CODEC);
 
         registerUsageTrackers();
         registerDeathAndTotemHooks();
@@ -48,12 +48,11 @@ public final class AppleStats implements ModInitializer {
     }
 
     private void registerUsageTrackers() {
-        // Паутина, вода, лава (установка по блоку)
-        UseBlockCallback.EVENT.register((player, world, hand, hitResult) -> {
-            if (world.isClient() || !(player instanceof ServerPlayerEntity serverPlayer)) {
-                return ActionResult.PASS;
+        UseBlockCallback.EVENT.register((player, level, hand, hitResult) -> {
+            if (level.isClientSide() || !(player instanceof ServerPlayer serverPlayer)) {
+                return InteractionResult.PASS;
             }
-            Item item = player.getStackInHand(hand).getItem();
+            Item item = player.getItemInHand(hand).getItem();
             if (item == Items.COBWEB) {
                 updateStats(serverPlayer, PlayerPvpStats::incCobweb);
             } else if (item == Items.WATER_BUCKET) {
@@ -61,30 +60,27 @@ public final class AppleStats implements ModInitializer {
             } else if (item == Items.LAVA_BUCKET) {
                 updateStats(serverPlayer, PlayerPvpStats::incLava);
             }
-            return ActionResult.PASS;
+            return InteractionResult.PASS;
         });
 
-        // Взрывные и туманные зелья (бросаются мгновенно; яблоки и питьевые зелья учитываются в LivingEntityMixin после окончания анимации)
-        UseItemCallback.EVENT.register((player, world, hand) -> {
-            if (world.isClient() || !(player instanceof ServerPlayerEntity serverPlayer)) {
-                return ActionResult.PASS;
+        UseItemCallback.EVENT.register((player, level, hand) -> {
+            if (level.isClientSide() || !(player instanceof ServerPlayer serverPlayer)) {
+                return InteractionResult.PASS;
             }
-            ItemStack stack = player.getStackInHand(hand);
+            ItemStack stack = player.getItemInHand(hand);
             Item item = stack.getItem();
-
             if (item == Items.SPLASH_POTION || item == Items.LINGERING_POTION) {
                 updateStats(serverPlayer, PlayerPvpStats::incPotion);
             }
-            return ActionResult.PASS;
+            return InteractionResult.PASS;
         });
     }
 
     private void registerDeathAndTotemHooks() {
-        // Отслеживание срабатывания тотема бессмертия (если игрок не умирает окончательно)
         ServerLivingEntityEvents.ALLOW_DEATH.register((entity, damageSource, damageAmount) -> {
-            if (entity instanceof ServerPlayerEntity player) {
-                boolean hasTotem = player.getStackInHand(Hand.MAIN_HAND).isOf(Items.TOTEM_OF_UNDYING)
-                        || player.getStackInHand(Hand.OFF_HAND).isOf(Items.TOTEM_OF_UNDYING);
+            if (entity instanceof ServerPlayer player) {
+                boolean hasTotem = player.getItemInHand(InteractionHand.MAIN_HAND).is(Items.TOTEM_OF_UNDYING)
+                        || player.getItemInHand(InteractionHand.OFF_HAND).is(Items.TOTEM_OF_UNDYING);
                 if (hasTotem) {
                     updateStats(player, PlayerPvpStats::incTotem);
                 }
@@ -92,9 +88,8 @@ public final class AppleStats implements ModInitializer {
             return true;
         });
 
-        // Сброс счётчиков при реальной смерти
         ServerLivingEntityEvents.AFTER_DEATH.register((entity, damageSource) -> {
-            if (entity instanceof ServerPlayerEntity player) {
+            if (entity instanceof ServerPlayer player) {
                 resetStats(player);
             }
         });
@@ -102,7 +97,7 @@ public final class AppleStats implements ModInitializer {
 
     private void registerNetworkSync() {
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
-            ServerPlayerEntity joined = handler.getPlayer();
+            ServerPlayer joined = handler.getPlayer();
             SERVER_STATS.forEach((uuid, stats) ->
                     ServerPlayNetworking.send(joined, new StatsSyncPayload(uuid, stats))
             );
@@ -111,20 +106,20 @@ public final class AppleStats implements ModInitializer {
 
     private void registerCommands() {
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) ->
-                dispatcher.register(CommandManager.literal("applestats")
-                        .then(CommandManager.literal("reset")
+                dispatcher.register(Commands.literal("applestats")
+                        .then(Commands.literal("reset")
                                 .executes(ctx -> {
-                                    ServerPlayerEntity player = ctx.getSource().getPlayerOrThrow();
+                                    ServerPlayer player = ctx.getSource().getPlayerOrThrow();
                                     resetStats(player);
-                                    ctx.getSource().sendFeedback(() -> Text.literal("§a[AppleStats] Ваша статистика сброшена."), false);
+                                    ctx.getSource().sendSuccess(() -> Component.literal("§a[AppleStats] Ваша статистика сброшена."), false);
                                     return 1;
                                 })
-                                .then(CommandManager.argument("target", EntityArgumentType.player())
-                                        .requires(src -> src.hasPermissionLevel(2))
+                                .then(Commands.argument("target", EntityArgument.player())
+                                        .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
                                         .executes(ctx -> {
-                                            ServerPlayerEntity target = EntityArgumentType.getPlayer(ctx, "target");
+                                            ServerPlayer target = EntityArgument.getPlayer(ctx, "target");
                                             resetStats(target);
-                                            ctx.getSource().sendFeedback(() -> Text.literal("§a[AppleStats] Статистика игрока " + target.getName().getString() + " сброшена."), true);
+                                            ctx.getSource().sendSuccess(() -> Component.literal("§a[AppleStats] Статистика игрока " + target.getName().getString() + " сброшена."), true);
                                             return 1;
                                         })
                                 )
@@ -133,22 +128,23 @@ public final class AppleStats implements ModInitializer {
         );
     }
 
-    public static void updateStats(ServerPlayerEntity player, UnaryOperator<PlayerPvpStats> updater) {
-        PlayerPvpStats updated = SERVER_STATS.compute(player.getUuid(),
+    public static void updateStats(ServerPlayer player, UnaryOperator<PlayerPvpStats> updater) {
+        PlayerPvpStats updated = SERVER_STATS.compute(player.getUUID(),
                 (uuid, current) -> updater.apply(current == null ? PlayerPvpStats.EMPTY : current));
-        broadcastStats(player.getServer(), player.getUuid(), updated);
+        broadcastStats(player.level().getServer(), player.getUUID(), updated);
     }
 
-    public static void resetStats(ServerPlayerEntity player) {
-        SERVER_STATS.put(player.getUuid(), PlayerPvpStats.EMPTY);
-        broadcastStats(player.getServer(), player.getUuid(), PlayerPvpStats.EMPTY);
+    public static void resetStats(ServerPlayer player) {
+        SERVER_STATS.put(player.getUUID(), PlayerPvpStats.EMPTY);
+        broadcastStats(player.level().getServer(), player.getUUID(), PlayerPvpStats.EMPTY);
     }
 
     private static void broadcastStats(MinecraftServer server, UUID targetUuid, PlayerPvpStats stats) {
         if (server == null) return;
         StatsSyncPayload payload = new StatsSyncPayload(targetUuid, stats);
-        for (ServerPlayerEntity viewer : PlayerLookup.all(server)) {
+        for (ServerPlayer viewer : PlayerLookup.all(server)) {
             ServerPlayNetworking.send(viewer, payload);
         }
     }
+}
 }
