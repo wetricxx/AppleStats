@@ -25,7 +25,7 @@ dependencies {
     implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
 
     // Опциональная интеграция с ModMenu
-    compileOnly "com.terraformersmc:modmenu:${project.modmenu_version}"
+    //compileOnly "com.terraformersmc:modmenu:${project.modmenu_version}"
 }
 
 processResources {
