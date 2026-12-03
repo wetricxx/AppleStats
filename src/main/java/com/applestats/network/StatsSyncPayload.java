@@ -2,26 +2,27 @@ package com.applestats.network;
 
 import com.applestats.AppleStats;
 import com.applestats.stats.PlayerPvpStats;
-import net.minecraft.network.RegistryByteBuf;
-import net.minecraft.network.codec.PacketCodec;
-import net.minecraft.network.packet.CustomPayload;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.Uuids;
+import net.minecraft.core.UUIDUtil;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.Identifier;
 
 import java.util.UUID;
 
-public record StatsSyncPayload(UUID playerUuid, PlayerPvpStats stats) implements CustomPayload {
-    public static final CustomPayload.Id<StatsSyncPayload> ID =
-            new CustomPayload.Id<>(Identifier.of(AppleStats.MOD_ID, "stats_sync"));
+public record StatsSyncPayload(UUID playerUuid, PlayerPvpStats stats) implements CustomPacketPayload {
 
-    public static final PacketCodec<RegistryByteBuf, StatsSyncPayload> CODEC = PacketCodec.tuple(
-            Uuids.PACKET_CODEC, StatsSyncPayload::playerUuid,
+    public static final CustomPacketPayload.Type<StatsSyncPayload> TYPE =
+            new CustomPacketPayload.Type<>(Identifier.fromNamespaceAndPath(AppleStats.MOD_ID, "stats_sync"));
+
+    public static final StreamCodec<RegistryFriendlyByteBuf, StatsSyncPayload> CODEC = StreamCodec.composite(
+            UUIDUtil.STREAM_CODEC, StatsSyncPayload::playerUuid,
             PlayerPvpStats.CODEC, StatsSyncPayload::stats,
             StatsSyncPayload::new
     );
 
     @Override
-    public Id<? extends CustomPayload> getId() {
-        return ID;
+    public Type<? extends CustomPacketPayload> type() {
+        return TYPE;
     }
 }
